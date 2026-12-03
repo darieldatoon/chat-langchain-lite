@@ -5,6 +5,7 @@ import { createApi, type Api } from "./api.ts";
 import { readConfig } from "./config.ts";
 import { findAgentDeployment, PREVIEW_CONFIG, revisionState } from "./deployments.ts";
 import { boardProblems, findBoard } from "./engine.ts";
+import { GOALS, goalProblems, listGoals } from "./engine-goals.ts";
 import {
   integrationProblems,
   readIntegrations,
@@ -92,6 +93,14 @@ async function engineCheck(api: Api, hostApi: Api, repo: string): Promise<string
   problems.push(...spendProblems(spend));
   if (problems.length > 0) throw new Error(`${problems.join("; ")}. ${describeSpend(spend)}`);
   return `scanning and verifying fixes; ${describeSpend(spend)}`;
+}
+
+async function goalsCheck(api: Api, hostApi: Api): Promise<string> {
+  const production = await findAgentDeployment(hostApi, "production");
+  if (!production?.tracer_session_id) throw new Error("production isn't deployed");
+  const problems = goalProblems(await listGoals(api, production.tracer_session_id));
+  if (problems.length > 0) throw new Error(`${problems.join("; ")}. Run mise run demo:install`);
+  return `${GOALS.length} active`;
 }
 
 async function integrationsCheck(
@@ -255,6 +264,7 @@ async function main() {
   results.push(
     await check("Tone judge", () => judgeCheck(api, hostApi)),
     await check("Engine", () => engineCheck(api, hostApi, repo)),
+    await check("Engine goals", () => goalsCheck(api, hostApi)),
     await check("Engine integrations", () => integrationsCheck(api, hostApi, integrations)),
     await check("Previews", () => previewCheck(hostApi)),
     await check("Pages", () => pagesCheck(repo)),
