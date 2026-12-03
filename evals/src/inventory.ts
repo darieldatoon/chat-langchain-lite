@@ -421,7 +421,9 @@ export async function discoverInventory(api: Api, hostApi: Api): Promise<Invento
         ? "system Alignment rule; its evaluator is hidden"
         : rule.group_by === "trajectory_id"
           ? "trajectory"
-          : "evaluator";
+          : rule.group_by === "thread_id"
+            ? "thread"
+            : "evaluator";
     return {
       id: rule.id,
       name: rule.display_name,

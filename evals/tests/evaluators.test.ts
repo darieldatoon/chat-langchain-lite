@@ -8,8 +8,11 @@ import {
   assertionsRule,
   ensureRule,
   ONLINE_FILTER,
+  PERCEIVED_ERROR_RULE_NAME,
+  perceivedErrorRule,
   QUESTION_PATH,
   sharedRule,
+  sharedThreadRule,
   sharedTrajectoryRule,
   TONE_LLM_RULE_NAME,
   toneLlmRule,
@@ -67,6 +70,31 @@ describe("trajectoryRule", () => {
     expect(rule.group_by).toBe("trajectory_id");
     expect(rule.evaluators[0].structured.variable_mapping).toEqual({ trajectory: "trajectory" });
     expect(rule.evaluators[0].structured.prompt[0][1]).toContain("{{trajectory}}");
+  });
+});
+
+describe("perceivedErrorRule", () => {
+  const rule = perceivedErrorRule("s-prod", judge) as any;
+  const structured = rule.evaluators[0].structured;
+
+  it("scores whole threads on production traffic", () => {
+    expect(rule).toMatchObject({
+      display_name: PERCEIVED_ERROR_RULE_NAME,
+      session_id: "s-prod",
+      filter: ONLINE_FILTER,
+      group_by: "thread_id",
+    });
+  });
+
+  it("feeds the assembled conversation into the prompt", () => {
+    expect(structured.variable_mapping).toEqual({ outputs: "all_messages" });
+    expect(structured.prompt[0][1]).toContain("{{outputs}}");
+    expect(structured.template_format).toBe("mustache");
+  });
+
+  it("uses the rule name as its only score key", () => {
+    const keys = Object.keys(structured.schema.properties).filter((key) => key !== "comment");
+    expect(keys).toEqual([PERCEIVED_ERROR_RULE_NAME]);
   });
 });
 
@@ -193,6 +221,15 @@ describe("sharedRule", () => {
       session_id: "s-2",
       filter: ONLINE_FILTER,
       group_by: "trajectory_id",
+      evaluator_id: "ev-1",
+    });
+  });
+
+  it("keeps the thread grouping when sharing a thread evaluator", () => {
+    expect(sharedThreadRule("s-2", source)).toMatchObject({
+      session_id: "s-2",
+      filter: ONLINE_FILTER,
+      group_by: "thread_id",
       evaluator_id: "ev-1",
     });
   });
