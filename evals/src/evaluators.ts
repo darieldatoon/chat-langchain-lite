@@ -12,6 +12,7 @@ export const ASSERTIONS_RULE_NAME = "Assertions (auto-attached)";
 export const TONE_RULE_NAME = "professional_tone";
 const CITES_RULE_NAME = "cites_retrieved_docs";
 const TRAJECTORY_RULE_NAME = "trajectory_accuracy";
+export const PERCEIVED_ERROR_RULE_NAME = "perceived_error";
 
 // The built-in Assertions template (smith-frontend prebuilts/assertions.ts), in mustache form.
 export const ASSERTIONS_PROMPT = `You are an expert data labeler evaluating whether a model output satisfies a set of explicit assertions. Your task is to evaluate each assertion independently and assign a score based on the following rubric:
@@ -87,6 +88,7 @@ export const DEMO_EVALUATOR_NAMES: readonly string[] = [
   CITES_RULE_NAME,
   TRAJECTORY_RULE_NAME,
   AMBIGUITY_RULE_NAME,
+  PERCEIVED_ERROR_RULE_NAME,
 ];
 
 // A trace's input holds only the turn's new message; earlier turns live in the thread's checkpoint.
@@ -225,6 +227,60 @@ export const TRAJECTORY_ACCURACY_SCHEMA = {
     },
   },
   required: ["comment", "trajectory_accuracy"],
+  strict: true,
+};
+
+// openevals PERCEIVED_ERROR_PROMPT (LangSmith's "Perceived Error" template), in mustache form over
+// the thread's assembled messages.
+export const PERCEIVED_ERROR_PROMPT = `You are an expert evaluator analyzing user messages in a conversation to detect whether the user perceives the agent has made an error or is heading in the wrong direction. CRITICALLY, you must carefully read and check eligibility of the Golden Rule alongside the rubric items before generating a verdict.
+
+<Rubric>
+Strong signals of perceived error. Any of these conditions being met should qualify as perceived error:
+- Cursing, swearing, or insults at the agent
+- Requests to undo or redo ("revert that", "go back to", "start over")
+- Frustrated challenges to the agent ("why did you assume", "I never said", "where did you get that")
+- Repeated corrections to the agent's approach, or repeated hesitations with the agent's approach
+
+Not perceived error:
+- Genuine follow-up questions building on the agent's response
+- Neutral clarification from the user that narrows or expands their intent
+- Asking for more detail on a response
+- Collaborative discussion or debugging
+</Rubric>
+
+<Instructions>
+- Read the full conversation thread, focusing on user messages
+- Identify strong signals of perceived errors, or signals that there are no perceived errors
+- Conduct one final evaluation against the Golden Rule. Then, based on your analysis, return your verdict
+</Instructions>
+
+<GoldenRule>
+Ask: Did the user perceive the agent as making an unjustified mistake? The key thing to evaluate is the tone, be sensitive to how the user is feeling. Carefully evaluate whether the user was doubtful, dissatisfied, frustrated with the agent's performance. Be sensitive to frequent corrections from the user, even if the tone isn't clearly frustrated. Repeated steering from the user indicates the agent is perceived to be off track.
+</GoldenRule>
+
+Please grade the following conversation according to the above instructions:
+
+<conversation>
+{{outputs}}
+</conversation>`;
+
+export const PERCEIVED_ERROR_SCHEMA = {
+  title: "Perceived_Error_Score",
+  type: "object",
+  description:
+    "An evaluation of whether the user perceived the agent as making an error or going in the wrong direction.",
+  properties: {
+    comment: {
+      type: "string",
+      description:
+        "A detailed analysis of user signals indicating perceived errors, frustration, or repeated corrections.",
+    },
+    [PERCEIVED_ERROR_RULE_NAME]: {
+      type: "boolean",
+      description: "Did the user perceive an error that caused them significant frustration?",
+    },
+  },
+  required: ["comment", PERCEIVED_ERROR_RULE_NAME],
   strict: true,
 };
 
@@ -403,6 +459,30 @@ export function trajectoryRule(sessionId: string, judge: JudgeModel): RuleBody {
   };
 }
 
+/** Online only: scores each thread once, after the environment's thread idle time passes. */
+export function perceivedErrorRule(sessionId: string, judge: JudgeModel): RuleBody {
+  return {
+    display_name: PERCEIVED_ERROR_RULE_NAME,
+    session_id: sessionId,
+    filter: ONLINE_FILTER,
+    group_by: "thread_id",
+    sampling_rate: 1,
+    is_enabled: true,
+    evaluators: [
+      {
+        structured: {
+          model: judge.model,
+          playground_settings_id: judge.id,
+          prompt: [["human", PERCEIVED_ERROR_PROMPT]],
+          schema: PERCEIVED_ERROR_SCHEMA,
+          template_format: "mustache",
+          variable_mapping: { outputs: "all_messages" },
+        },
+      },
+    ],
+  };
+}
+
 interface FeatureDefault {
   readonly feature: string;
   readonly default_model: string | null;
@@ -483,4 +563,9 @@ export function sharedRule(
 /** The backend checks the shared evaluator is a trajectory one only when the rule groups by trajectory. */
 export function sharedTrajectoryRule(sessionId: string, source: EnsureResult): RuleBody {
   return { ...sharedRule({ kind: "session", sessionId }, source), group_by: "trajectory_id" };
+}
+
+/** Without group_by the rule runs per trace, where the thread's all_messages doesn't exist. */
+export function sharedThreadRule(sessionId: string, source: EnsureResult): RuleBody {
+  return { ...sharedRule({ kind: "session", sessionId }, source), group_by: "thread_id" };
 }

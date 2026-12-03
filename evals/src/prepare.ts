@@ -22,8 +22,10 @@ import {
   assertionsRule,
   citesRule,
   ensureRule,
+  perceivedErrorRule,
   resolveJudge,
   sharedRule,
+  sharedThreadRule,
   sharedTrajectoryRule,
   toneLlmRule,
   toneRule,
@@ -189,6 +191,19 @@ async function main() {
         api,
         { kind: "session", sessionId: development.tracerSessionId },
         sharedTrajectoryRule(development.tracerSessionId, trajectory),
+      ),
+    );
+    const perceivedError = await ensureRule(
+      api,
+      { kind: "session", sessionId: production.tracerSessionId },
+      perceivedErrorRule(production.tracerSessionId, judge),
+    );
+    results.push(
+      perceivedError,
+      await ensureRule(
+        api,
+        { kind: "session", sessionId: development.tracerSessionId },
+        sharedThreadRule(development.tracerSessionId, perceivedError),
       ),
     );
     const ambiguity = await ensureRule(
