@@ -22,6 +22,7 @@ import {
   type Secret,
 } from "./deployments.ts";
 import { ensureBoard } from "./engine.ts";
+import { ensureGoals } from "./engine-goals.ts";
 import {
   ensureIntegrations,
   INTEGRATION_VARIABLES,
@@ -325,8 +326,10 @@ async function main() {
   // Traffic before the board: creating it starts a scan, which finds nothing without production traces.
   prepare("readiness,evaluators,triage,app,traffic", "mise run demo:install");
   await ensureBoard(api, { repo, production, development }, log);
-  if (production.tracer_session_id)
+  if (production.tracer_session_id) {
     await ensureIntegrations(api, production.tracer_session_id, integrations, log);
+    await ensureGoals(api, production.tracer_session_id, log);
+  }
   prepare("experiments", "mise run demo:prepare");
 
   const site = (JSON.parse(gh(["api", `repos/${repo}/pages`])) as { html_url: string }).html_url;
