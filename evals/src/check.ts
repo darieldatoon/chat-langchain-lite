@@ -121,6 +121,7 @@ async function integrationsCheck(
     api,
     production.tracer_session_id,
     board.linear_integration,
+    board.linear_sync_health,
     integrations,
   );
   if (problems.length > 0) throw new Error(problems.join("; "));
