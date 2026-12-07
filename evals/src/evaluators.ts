@@ -515,17 +515,36 @@ interface RuleRecord {
 }
 
 /**
+ * Every rule on `target`. Don't list through v1: GET /api/v1/runs/rules stops working on April 1,
+ * 2027. Creating and deleting rules stay on v1.
+ */
+export async function listRules<T>(apiV2: Api, target: RuleTarget): Promise<T[]> {
+  const filter =
+    target.kind === "dataset" ? { dataset_id: target.datasetId } : { project_id: target.sessionId };
+  const rules: T[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await apiV2.get<{ items: readonly T[]; next_cursor: string | null }>(
+      "/runs/rules",
+      { ...filter, page_size: 100, cursor },
+    );
+    rules.push(...page.items);
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+  return rules;
+}
+
+/**
  * Creates a rule only if its target has none with the same display name. Existing rules are left
  * alone, so alignment and few-shot settings made in the UI survive a re-run.
  */
 export async function ensureRule(
   api: Api,
+  apiV2: Api,
   target: RuleTarget,
   body: RuleBody,
 ): Promise<EnsureResult> {
-  const query =
-    target.kind === "dataset" ? { dataset_id: target.datasetId } : { session_id: target.sessionId };
-  const existing = await api.get<RuleRecord[]>("/runs/rules", query);
+  const existing = await listRules<RuleRecord>(apiV2, target);
   const match = existing.find((rule) => rule.display_name === body.display_name);
   const rule = match ?? (await api.post<RuleRecord>("/runs/rules", body));
   return {

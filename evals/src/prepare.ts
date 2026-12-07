@@ -120,6 +120,11 @@ async function main() {
     apiKey: config.apiKey,
     workspaceId: config.workspaceId,
   });
+  const apiV2 = createApi({
+    baseUrl: config.apiV2Url,
+    apiKey: config.apiKey,
+    workspaceId: config.workspaceId,
+  });
   const hostApi = createApi({
     baseUrl: config.hostUrl,
     apiKey: config.apiKey,
@@ -158,11 +163,11 @@ async function main() {
     const judge = await resolveJudge(api);
     const code = await readFile(new URL("evaluators/cites-retrieved-docs.js", root), "utf8");
     const datasetTarget: RuleTarget = { kind: "dataset", datasetId: dataset.id };
-    const tone = await ensureRule(api, datasetTarget, toneRule(dataset.id));
-    const toneLlm = await ensureRule(api, datasetTarget, toneLlmRule(dataset.id));
-    const cites = await ensureRule(api, datasetTarget, citesRule(dataset.id, code));
+    const tone = await ensureRule(api, apiV2, datasetTarget, toneRule(dataset.id));
+    const toneLlm = await ensureRule(api, apiV2, datasetTarget, toneLlmRule(dataset.id));
+    const cites = await ensureRule(api, apiV2, datasetTarget, citesRule(dataset.id, code));
     const results: EnsureResult[] = [
-      await ensureRule(api, datasetTarget, assertionsRule(dataset.id, judge)),
+      await ensureRule(api, apiV2, datasetTarget, assertionsRule(dataset.id, judge)),
       tone,
       toneLlm,
       cites,
@@ -170,11 +175,12 @@ async function main() {
     for (const deployment of [production, development]) {
       const target: RuleTarget = { kind: "session", sessionId: deployment.tracerSessionId };
       for (const source of [tone, cites])
-        results.push(await ensureRule(api, target, sharedRule(target, source)));
+        results.push(await ensureRule(api, apiV2, target, sharedRule(target, source)));
       // Off until someone turns it on: Jev already scores tone on every trace.
       results.push(
         await ensureRule(
           api,
+          apiV2,
           target,
           sharedRule(target, toneLlm, { enabled: false, traced: true }),
         ),
@@ -182,6 +188,7 @@ async function main() {
     }
     const trajectory = await ensureRule(
       api,
+      apiV2,
       { kind: "session", sessionId: production.tracerSessionId },
       trajectoryRule(production.tracerSessionId, judge),
     );
@@ -189,12 +196,14 @@ async function main() {
       trajectory,
       await ensureRule(
         api,
+        apiV2,
         { kind: "session", sessionId: development.tracerSessionId },
         sharedTrajectoryRule(development.tracerSessionId, trajectory),
       ),
     );
     const perceivedError = await ensureRule(
       api,
+      apiV2,
       { kind: "session", sessionId: production.tracerSessionId },
       perceivedErrorRule(production.tracerSessionId, judge),
     );
@@ -202,12 +211,14 @@ async function main() {
       perceivedError,
       await ensureRule(
         api,
+        apiV2,
         { kind: "session", sessionId: development.tracerSessionId },
         sharedThreadRule(development.tracerSessionId, perceivedError),
       ),
     );
     const ambiguity = await ensureRule(
       api,
+      apiV2,
       { kind: "session", sessionId: production.tracerSessionId },
       ambiguityRule(production.tracerSessionId, judge),
     );
@@ -230,7 +241,7 @@ async function main() {
   }
 
   if (steps.has("triage")) {
-    manifest.triage = await ensureTriage(api, dataset.id, [
+    manifest.triage = await ensureTriage(api, apiV2, dataset.id, [
       production.tracerSessionId,
       development.tracerSessionId,
     ]);
